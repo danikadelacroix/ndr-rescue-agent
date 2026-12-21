@@ -1,0 +1,15 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Secrets and local data: never commit these
+.env
+data/
+*.db
+*.db-wal
+*.db-shm
+
+# macOS
+.DS_Store
