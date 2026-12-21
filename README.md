@@ -6,7 +6,7 @@ NDR stands for non-delivery report: the record a courier raises when a delivery 
 
 ## Status
 
-Day 1: project skeleton. The app starts, answers a health check, and runs its tests in CI.
+The first end-to-end slice works, in English only: a customer asks for a new delivery day and time, the assistant reads it back, and on "yes" it books the re-attempt in the TMS. Conversations are kept in memory for now.
 
 ## Run it locally
 
@@ -25,6 +25,32 @@ Then open http://localhost:8080. The health check is at http://localhost:8080/he
 
 ```bash
 pytest
+```
+
+## Settings
+
+Set these as environment variables. `.env.example` lists them.
+
+| Variable | What it does |
+|---|---|
+| `TMS_BASE_URL` | Base URL of the courier's TMS API. Defaults to the practice sandbox. |
+| `EVAL_HOOKS_ENABLED` | Set to `1` to switch on the eval endpoints under `/api/eval`. |
+| `TMS_API_KEY` | Read only by `scripts/tester.py`: your own practice TMS key. |
+
+## Check a full conversation
+
+`scripts/tester.py` plays the customer. It creates a fresh failed delivery on the practice TMS, runs one conversation through the eval endpoints, then reads the shipment back and checks what was written.
+
+Start the app with the eval endpoints on:
+
+```bash
+EVAL_HOOKS_ENABLED=1 uvicorn app.main:app --port 8080
+```
+
+In a second terminal:
+
+```bash
+TMS_API_KEY=your-practice-key python scripts/tester.py --app-url http://localhost:8080
 ```
 
 ## Run it in a container

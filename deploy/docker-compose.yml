@@ -1,0 +1,34 @@
+# Runs the app on one plain server, with Caddy in front for HTTPS.
+#
+# On the server, from this folder:
+#   SITE_ADDRESS=your.hostname.example docker compose up -d --build
+
+# A fixed project name keeps the volume names the same wherever this folder lives.
+name: ndr-rescue
+
+services:
+  app:
+    build: ..
+    restart: unless-stopped
+    environment:
+      EVAL_HOOKS_ENABLED: "1"
+    volumes:
+      - app-data:/data
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?set SITE_ADDRESS to the public hostname}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+
+volumes:
+  # The app's database lives here and survives restarts and redeploys.
+  app-data:
+  # Caddy keeps its HTTPS certificates here.
+  caddy-data:
