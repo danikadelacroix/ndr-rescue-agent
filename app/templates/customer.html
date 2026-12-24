@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="{{ chat.lang if chat else 'en' }}">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <link rel="icon" href="data:,">
+    <title>{{ sender }}</title>
+    <style>
+      :root { --ink: #1c2330; --soft: #5b6677; --line: #dfe3ea; --page: #eef1f4; --ours: #fff; --mine: #d7efe9; --brand: #0f766e; }
+      * { box-sizing: border-box; }
+      html { background: #d9dee5; }
+      body { display: flex; flex-direction: column; max-width: 30rem; min-height: 100vh; min-height: 100dvh; margin: 0 auto; font: 16px/1.45 system-ui, sans-serif; color: var(--ink); background: var(--page); }
+      header { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 0.6rem; padding: 0.6rem 0.9rem; background: var(--brand); color: #fff; }
+      header span { display: grid; place-items: center; width: 2.1rem; height: 2.1rem; border-radius: 50%; background: #fff; color: var(--brand); font-weight: 700; }
+      main { flex: 1; display: flex; flex-direction: column; gap: 0.45rem; padding: 0.9rem 0.75rem; }
+      .day { align-self: center; margin: 0.3rem 0; padding: 0.1rem 0.6rem; border-radius: 999px; background: #fff; color: var(--soft); font-size: 0.75rem; }
+      .bubble { align-self: flex-start; max-width: 82%; padding: 0.45rem 0.65rem 0.25rem; border-radius: 3px 12px 12px 12px; background: var(--ours); box-shadow: 0 1px 1px rgba(0, 0, 0, 0.08); }
+      .bubble.mine { align-self: flex-end; border-radius: 12px 3px 12px 12px; background: var(--mine); }
+      .bubble.pending { opacity: 0.6; }
+      .bubble p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+      .bubble time { display: block; min-height: 0.9rem; text-align: right; font-size: 0.7rem; color: var(--soft); }
+      form { position: sticky; bottom: 0; padding: 0.5rem 0.6rem calc(0.5rem + env(safe-area-inset-bottom)); background: var(--page); border-top: 1px solid var(--line); }
+      form div { display: flex; align-items: flex-end; gap: 0.5rem; }
+      textarea { flex: 1; max-height: 8rem; padding: 0.55rem 0.85rem; border: 1px solid var(--line); border-radius: 1.2rem; font: inherit; color: inherit; background: #fff; resize: none; }
+      button { flex: none; width: 2.7rem; height: 2.7rem; padding: 0; border: 0; border-radius: 50%; background: var(--brand); cursor: pointer; }
+      button svg { display: block; width: 1.25rem; height: 1.25rem; margin: auto; fill: #fff; }
+      #notice { margin: 0 0.3rem 0.4rem; font-size: 0.85rem; color: #b91c1c; }
+      .missing { justify-content: center; align-items: center; text-align: center; color: var(--soft); }
+      .missing h1 { margin: 0; font-size: 1.1rem; color: var(--ink); }
+      .missing p { margin: 0; max-width: 16rem; }
+    </style>
+  </head>
+  <body>
+    <header><span aria-hidden="true">{{ sender[0] }}</span><strong>{{ sender }}</strong></header>
+    {% if chat %}
+    <main id="live" data-mark="{{ chat.mark }}" aria-live="polite">
+      {% for message in chat.messages %}
+      {% if message.day %}<p class="day">{{ message.day }}</p>{% endif %}
+      <div class="bubble {{ 'mine' if message.mine else 'ours' }}">
+        <p>{{ message.text }}</p>
+        <time>{{ message.time }}</time>
+      </div>
+      {% endfor %}
+    </main>
+    {% if chat.can_write %}
+    <form method="post" action="/chat/{{ chat.id }}">
+      <p id="notice" role="alert"{% if not failed %} hidden{% endif %}>{{ chat.words.not_sent }}</p>
+      <div>
+        <textarea name="text" rows="1" maxlength="{{ longest }}" required placeholder="{{ chat.words.message }}" aria-label="{{ chat.words.message }}">{{ draft }}</textarea>
+        <button aria-label="{{ chat.words.send }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20.5 21.5 12 3 3.5v6.6l12 1.9-12 1.9z"/></svg></button>
+      </div>
+    </form>
+    {% endif %}
+    <script>
+      // Sends a message without leaving the page, and looks for new ones every few seconds.
+      const live = () => document.getElementById("live");
+      const form = document.querySelector("form");
+      const toTheBottom = () => window.scrollTo(0, document.body.scrollHeight);
+      let sending = false;
+
+      // Put the messages of a freshly fetched copy of this page in place of the ones shown.
+      function show(html) {
+        const page = new DOMParser().parseFromString(html, "text/html");
+        const fresh = page.getElementById("live");
+        if (!fresh) return false;
+        const wasAtTheBottom = innerHeight + scrollY >= document.body.scrollHeight - 60;
+        live().replaceWith(fresh);
+        if (form && !page.querySelector("form")) form.remove(); // nothing more can be written here
+        if (wasAtTheBottom) toTheBottom();
+        return true;
+      }
+
+      // Ask for the page again, saying what is already shown. The answer is empty unless something is new.
+      async function look() {
+        const response = await fetch(location.pathname + "?after=" + encodeURIComponent(live().dataset.mark)).catch(() => null);
+        if (response && response.status === 200) show(await response.text());
+      }
+
+      setInterval(() => { if (!document.hidden && !sending) look(); }, 4000);
+      document.addEventListener("visibilitychange", () => { if (!document.hidden && !sending) look(); });
+      toTheBottom();
+
+      if (form) {
+        const box = form.elements.text;
+        const notice = document.getElementById("notice");
+        const fit = () => { box.style.height = "auto"; box.style.height = box.scrollHeight + 2 + "px"; };
+        box.addEventListener("input", fit);
+        box.addEventListener("keydown", (event) => {
+          // Enter sends, as in any chat on a computer. On a phone it starts a new line.
+          if (event.key === "Enter" && !event.shiftKey && !matchMedia("(pointer: coarse)").matches) {
+            event.preventDefault();
+            form.requestSubmit();
+          }
+        });
+        form.addEventListener("submit", async (event) => {
+          event.preventDefault();
+          const text = box.value.trim();
+          if (!text || sending) return;
+          sending = true;
+          notice.hidden = true;
+          const mineBefore = live().querySelectorAll(".mine").length;
+          const bubble = document.createElement("div");
+          bubble.className = "bubble mine pending";
+          bubble.appendChild(document.createElement("p")).textContent = text;
+          bubble.appendChild(document.createElement("time"));
+          live().append(bubble);
+          box.value = "";
+          fit();
+          toTheBottom();
+          const response = await fetch(form.action, { method: "POST", body: new URLSearchParams({ text }) }).catch(() => null);
+          sending = false;
+          // A message that went through answers with the page itself, which now shows it.
+          if (response && response.ok && show(await response.text())) return toTheBottom();
+          // It did not go through. Unless it turns out to have arrived after all, give the words back.
+          bubble.remove();
+          await look();
+          if (live().querySelectorAll(".mine").length > mineBefore) return;
+          box.value = text;
+          fit();
+          notice.hidden = false;
+        });
+      }
+    </script>
+    {% else %}
+    <main class="missing">
+      <h1>Chat not found</h1>
+      <p>Please open the link in the message we sent you.</p>
+    </main>
+    {% endif %}
+  </body>
+</html>

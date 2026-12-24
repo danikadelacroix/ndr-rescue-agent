@@ -1,5 +1,10 @@
 # Caddy gets and renews the HTTPS certificate for this hostname by itself,
 # then passes every request on to the app.
 {$SITE_ADDRESS} {
+	# A request body over 1 MB is refused here and never reaches the app.
+	# The longest message the app takes is a small part of that.
+	request_body {
+		max_size 1MB
+	}
 	reverse_proxy app:8080
 }

@@ -2,6 +2,10 @@
 #
 # On the server, from this folder:
 #   SITE_ADDRESS=your.hostname.example docker compose up -d --build
+#
+# Secrets go in a file named .env in this folder on the server. Docker Compose
+# reads it, and it is never committed: MODEL_API_KEY switches the language
+# model on, and TMS_API_KEY and CONSOLE_PASSWORD open the console.
 
 # A fixed project name keeps the volume names the same wherever this folder lives.
 name: ndr-rescue
@@ -12,6 +16,29 @@ services:
     restart: unless-stopped
     environment:
       EVAL_HOOKS_ENABLED: "1"
+      DATABASE_PATH: /data/ndr_rescue.db
+      # Seconds one eval request may take in all. Lower it if callers give up sooner than a minute.
+      REQUEST_BUDGET_SECONDS: ${REQUEST_BUDGET_SECONDS:-50}
+      # Minutes before the one reminder to a customer who has not replied, and from
+      # then to the flag for the operations desk. Empty means the same wait again.
+      REMINDER_AFTER_MINUTES: ${REMINDER_AFTER_MINUTES:-30}
+      FLAG_AFTER_REMINDER_MINUTES: ${FLAG_AFTER_REMINDER_MINUTES:-}
+      # Empty means the model is off and the word rules read every message.
+      MODEL_API_KEY: ${MODEL_API_KEY:-}
+      MODEL_NAME: ${MODEL_NAME:-claude-haiku-5-5}
+      MODEL_DAILY_CALL_CAP: ${MODEL_DAILY_CALL_CAP:-500}
+      # The TMS account whose failed deliveries the console shows. Empty means an empty console.
+      TMS_API_KEY: ${TMS_API_KEY:-}
+      # The brands in the pilot, with commas between them. The timer opens a chat for each
+      # of their failed deliveries in that account. Empty means it opens none.
+      PILOT_BRANDS: ${PILOT_BRANDS:-}
+      # The console's one account. With no password, nobody can sign in.
+      CONSOLE_EMAIL: ${CONSOLE_EMAIL:-desk@dellivery.example}
+      CONSOLE_PASSWORD: ${CONSOLE_PASSWORD:-}
+      # Set to 1 for a sign-in page with a demo button that needs nothing typed.
+      DEMO_SIGN_IN: ${DEMO_SIGN_IN:-}
+      # The page a customer chats on. On here unless this is set to 0.
+      CUSTOMER_CHAT_ENABLED: ${CUSTOMER_CHAT_ENABLED:-1}
     volumes:
       - app-data:/data
 
