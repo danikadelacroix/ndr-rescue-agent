@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Sign in{% endblock %}
+{% block body %}
+<main class="door">
+  <div class="card">
+    <h1>NDR Rescue</h1>
+    <p class="quiet">Failed deliveries, rescued by chat. For the operations desk.</p>
+    <form method="post" action="/sign-in">
+      <label for="email">Email</label>
+      <input id="email" name="email" type="email" autocomplete="username" required autofocus>
+      <label for="password">Password</label>
+      <input id="password" name="password" type="password" autocomplete="current-password" required>
+      {% if wrong %}<p class="wrong">Wrong email or password.</p>{% endif %}
+      <button class="main">Sign in</button>
+    </form>
+    {% if demo %}
+    <form method="post" action="/sign-in/demo">
+      <button>Continue with the demo account</button>
+    </form>
+    {% endif %}
+  </div>
+</main>
+{% endblock %}

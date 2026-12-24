@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}{{ chat.awb }}{% endblock %}
+{% block page %}
+<p><a href="/console">Back to deliveries</a>{% if customer_view() %} | <a href="/chat/{{ chat.id }}" target="_blank" rel="noopener">Open customer view</a>{% endif %}</p>
+<div class="heading">
+  <div>
+    <h1>{{ chat.awb }}</h1>
+    <p class="quiet">{{ chat.customer }} | {{ chat.reason_code | words }} | {{ languages.get(chat.language, chat.language) }}</p>
+  </div>
+  {% if chat.taken_over_by %}
+  <form method="post" action="/console/chats/{{ chat.id }}/hand-back"><button>Hand back</button></form>
+  {% elif chat.state != "opted_out" %}
+  <form method="post" action="/console/chats/{{ chat.id }}/take-over"><button class="main">Take over</button></form>
+  {% endif %}
+</div>
+
+<div id="live">
+  <p>{% include "tags.html" %}</p>
+
+  <section class="messages">
+    {% for message in chat.messages %}
+    <div class="bubble {{ message.from }}">
+      <small>{{ senders[message.from] }}, {{ message.at | time }}</small>
+      <p>{{ message.detail.text }}</p>
+    </div>
+    {% endfor %}
+  </section>
+
+  <h2>Timeline</h2>
+  <table class="timeline">
+    {% for event in chat.timeline %}
+    <tr>
+      <td>{{ event.at | time }}</td>
+      <td>{{ events.get(event.kind, event.kind) }}</td>
+      <td>{{ event | details }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+</div>
+
+{% if chat.taken_over_by and chat.state != "opted_out" %}
+<form class="write" method="post" action="/console/chats/{{ chat.id }}/reply">
+  <textarea name="text" required maxlength="4000" aria-label="Message to the customer"></textarea>
+  <button class="main">Send</button>
+</form>
+{% endif %}
+{% endblock %}

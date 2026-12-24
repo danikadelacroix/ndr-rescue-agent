@@ -1,0 +1,3 @@
+<span class="tag {{ chat.state }}">{{ states.get(chat.state, chat.state) }}</span>
+{% if chat.flagged %}<span class="tag flag">Flagged: {{ chat.flagged }}</span>{% endif %}
+{% if chat.taken_over_by %}<span class="tag desk">Taken over by {{ chat.taken_over_by }}</span>{% endif %}

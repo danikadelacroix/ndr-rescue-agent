@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% block title %}{% endblock %} | NDR Rescue</title>
+    <style>
+      :root { --ink: #1c2330; --soft: #5b6677; --line: #dfe3ea; --page: #f6f7f9; --card: #fff; --brand: #0f766e; }
+      * { box-sizing: border-box; }
+      body { margin: 0; font: 15px/1.5 system-ui, sans-serif; color: var(--ink); background: var(--page); }
+      a { color: var(--brand); text-decoration: none; }
+      a:hover { text-decoration: underline; }
+      h1 { margin: 0 0 1rem; font-size: 1.4rem; }
+      h2 { margin: 2rem 0 0.75rem; font-size: 1rem; }
+      button, select, input, textarea { font: inherit; padding: 0.5rem 0.75rem; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--ink); }
+      button { cursor: pointer; }
+      button.main { background: var(--brand); border-color: var(--brand); color: #fff; }
+
+      .shell { display: grid; grid-template-columns: 13rem 1fr; min-height: 100vh; }
+      .side { padding: 1.25rem 1rem; background: #111827; color: #fff; }
+      .side strong { display: block; margin-bottom: 1.5rem; font-size: 1.05rem; }
+      .side a { display: block; padding: 0.4rem 0.6rem; border-radius: 6px; color: #fff; background: #1f2937; }
+      .top { display: flex; justify-content: flex-end; align-items: center; gap: 1rem; padding: 0.6rem 1.5rem; background: var(--card); border-bottom: 1px solid var(--line); color: var(--soft); }
+      .page { padding: 1.5rem; max-width: 72rem; }
+
+      .numbers { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1rem; margin-bottom: 1.25rem; }
+      .numbers div { padding: 1rem; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
+      .numbers b { display: block; font-size: 1.6rem; }
+      .numbers span, small, .quiet { color: var(--soft); }
+      .filters { display: flex; gap: 0.5rem; margin-bottom: 1rem; }
+
+      table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
+      th, td { padding: 0.6rem 0.75rem; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
+      th { font-size: 0.8rem; font-weight: 600; color: var(--soft); }
+      tr:last-child td { border-bottom: 0; }
+      .tag { display: inline-block; margin: 0 0.25rem 0.25rem 0; padding: 0.05rem 0.5rem; border-radius: 6px; font-size: 0.8rem; background: #e5e7eb; }
+      .tag.closed { background: #d1fae5; }
+      .tag.flag { background: #fee2e2; }
+      .tag.desk { background: #dbeafe; }
+      .pager { display: flex; gap: 1rem; margin-top: 1rem; color: var(--soft); }
+
+      .heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; }
+      .messages { display: flex; flex-direction: column; gap: 0.6rem; max-width: 40rem; margin-top: 1rem; }
+      .bubble { align-self: flex-start; max-width: 85%; padding: 0.5rem 0.75rem; border-radius: 10px; background: var(--card); border: 1px solid var(--line); }
+      .bubble.assistant, .bubble.desk { align-self: flex-end; background: #ecfdf5; }
+      .bubble.desk { background: #eff6ff; }
+      .bubble p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+      .write { display: flex; gap: 0.5rem; max-width: 40rem; margin-top: 1rem; }
+      .write textarea { flex: 1; min-height: 4rem; }
+      .timeline td { font-size: 0.9rem; overflow-wrap: anywhere; }
+      .timeline td:first-child, .timeline td:nth-child(2) { white-space: nowrap; }
+
+      .door { display: grid; place-items: center; min-height: 100vh; }
+      .door .card { width: 21rem; padding: 2rem; background: var(--card); border: 1px solid var(--line); border-radius: 10px; }
+      .door label { display: block; margin-top: 0.9rem; font-size: 0.85rem; color: var(--soft); }
+      .door input, .door button { width: 100%; margin-top: 0.3rem; }
+      .door button { margin-top: 1.2rem; }
+      .door .wrong { margin: 1rem 0 0; color: #b91c1c; }
+    </style>
+  </head>
+  <body>
+    {% block body %}
+    <div class="shell">
+      <nav class="side">
+        <strong>NDR Rescue</strong>
+        <a href="/console">Deliveries</a>
+      </nav>
+      <div>
+        <div class="top">
+          <span>{{ email }}</span>
+          <form method="post" action="/sign-out"><button>Sign out</button></form>
+        </div>
+        <main class="page">{% block page %}{% endblock %}</main>
+      </div>
+    </div>
+    <script>
+      // Every ten seconds, fetch this page again and swap in the part marked "live".
+      setInterval(async () => {
+        const response = await fetch(location.href).catch(() => null);
+        if (!response) return;
+        if (response.redirected) return location.reload(); // signed out meanwhile: go to the sign-in page
+        const page = new DOMParser().parseFromString(await response.text(), "text/html");
+        const fresh = page.getElementById("live");
+        if (response.ok && fresh) document.getElementById("live").replaceWith(fresh);
+      }, 10000);
+    </script>
+    {% endblock %}
+  </body>
+</html>

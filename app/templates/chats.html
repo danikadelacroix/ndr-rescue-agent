@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}Deliveries{% endblock %}
+{% block page %}
+<h1>Deliveries</h1>
+<form class="filters" method="get" action="/console">
+  <select name="status" aria-label="Status">
+    <option value="">Any status</option>
+    {% for value, label in statuses.items() %}
+    <option value="{{ value }}" {{ "selected" if value == status }}>{{ label }}</option>
+    {% endfor %}
+  </select>
+  <select name="reason" aria-label="Reason">
+    <option value="">Any reason</option>
+    {% for code in reasons %}
+    <option value="{{ code }}" {{ "selected" if code == reason }}>{{ code | words }}</option>
+    {% endfor %}
+  </select>
+  <button>Filter</button>
+</form>
+
+<div id="live">
+  <section class="numbers">
+    <div><b>{{ numbers.contacted }}</b><span>Contacted</span></div>
+    <div><b>{{ numbers.resolved }}</b><span>Resolved</span></div>
+    <div><b>{% if numbers.rescued_percent is none %}-{% else %}{{ numbers.rescued_percent }}%{% endif %}</b><span>Rescued</span></div>
+    <div><b>{{ numbers.minutes_to_resolve | duration }}</b><span>Time to resolve</span></div>
+  </section>
+
+  <table>
+    <tr><th>AWB</th><th>Customer</th><th>Reason</th><th>Language</th><th>Status</th><th>Last activity</th></tr>
+    {% for chat in chats %}
+    <tr>
+      <td><a href="/console/chats/{{ chat.id }}">{{ chat.awb }}</a></td>
+      <td>{{ chat.customer }}</td>
+      <td>{{ chat.reason_code | words }}</td>
+      <td>{{ languages.get(chat.language, chat.language) }}</td>
+      <td>{% include "tags.html" %}</td>
+      <td>{{ chat.updated_at | time }}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="6" class="quiet">No deliveries to show.</td></tr>
+    {% endfor %}
+  </table>
+
+  <div class="pager">
+    <span>Page {{ page }} of {{ pages }}</span>
+    {% if page > 1 %}<a href="/console?{{ {"status": status, "reason": reason, "page": page - 1} | urlencode }}">Previous</a>{% endif %}
+    {% if page < pages %}<a href="/console?{{ {"status": status, "reason": reason, "page": page + 1} | urlencode }}">Next</a>{% endif %}
+  </div>
+</div>
+{% endblock %}
