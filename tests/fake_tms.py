@@ -222,8 +222,8 @@ class FakeTms:
             if body.get("date") not in allowed_dates:
                 return error(422, "BAD_DATE")
             if date.fromisoformat(body["date"]).weekday() == 6:
-                # "Not Sunday" is from the brief. It has not been seen on the real TMS yet.
-                return error(422, "BAD_DATE")
+                # The real TMS has a code of its own for a Sunday. Seen on 25 Dec 2026.
+                return error(422, "SUNDAY")
             if body.get("slot") not in SLOTS:
                 return error(422, "BAD_SLOT")
             shipment["status"] = "REATTEMPT_SCHEDULED"
