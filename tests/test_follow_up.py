@@ -25,6 +25,7 @@ from app.conversation import handle_message
 from app.language import LANGUAGES, of_text
 from app.main import app
 from app.tms import MAX_ATTEMPTS, tenant_of
+from tests.fake_model import answer
 from tests.fake_tms import GOOD_KEY
 from tests.threads import at_the_same_moment
 from tests.times import NEXT_MON, THU, WED, at
@@ -852,3 +853,225 @@ def test_the_promise_survives_a_restart(promised, run):
     run()
 
     assert row(promised)["state"] == "closed"
+
+
+# A yes the app never got to answer
+#
+# The app was stopped dead while it was handling a customer's yes. The write
+# was already saved in the outbox, and the chat was not saved after it. The
+# outbox sends the write when the app starts again. This is the timer telling
+# the customer, who said yes once and must not be asked again.
+
+
+class Stopped(BaseException):
+    """The process is gone. Nothing after this line of the app runs, not even its own error handling."""
+
+
+def stop_the_app_during(monkeypatch, where, do, on_call=1, module=outbox):
+    """Run `do` with the app stopped dead at that call of outbox.<where>. Then start again with nothing kept in memory."""
+    real, calls = getattr(module, where), []
+
+    def stop(*args, **kwargs):
+        calls.append(1)
+        if len(calls) == on_call:
+            raise Stopped
+        return real(*args, **kwargs)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(module, where, stop)
+        with pytest.raises(Stopped):
+            do()
+    conversation._locks.clear()
+    outbox._being_sent.clear()
+
+
+@pytest.fixture
+def cut_off(chat, monkeypatch):
+    """A chat whose customer said yes to "tomorrow evening" as the app was stopped. The write is saved and was never sent."""
+    say(chat, "tomorrow evening")
+    stop_the_app_during(monkeypatch, "send", lambda: say(chat, "yes"))
+    return chat
+
+
+def second_chat(fake_tms, first):
+    """Another chat about the same failed delivery, opened after the first one booked "tomorrow evening"."""
+    say(first, "tomorrow evening")
+    assert "booked" in say(first, "yes")
+    second, _ = conversation.start(fake_tms.ndrs["AWB1"], GOOD_KEY)
+    assert second != first
+    return second
+
+
+def test_a_yes_cut_off_by_a_stop_is_booked_once_and_the_customer_is_told(cut_off, fake_tms, run):
+    assert (row(cut_off)["state"], written(fake_tms)) == ("awaiting_confirmation", [])  # how the stop left things
+
+    run()
+
+    done = english("done_reattempt", day="Thursday, 24 Dec", slot="evening")
+    assert row(cut_off)["state"] == "closed"
+    assert history(cut_off)[-1] == {"kind": "reply_out", "detail": {"text": done, "late": True}}
+    assert written(fake_tms) == ["REATTEMPT_SCHEDULED"]
+
+
+def test_the_customer_whose_yes_was_cut_off_is_told_once(cut_off, later):
+    for _ in range(4):
+        later(minutes=1)
+
+    assert len(late_words(cut_off)) == 1
+
+
+def test_a_customer_whose_yes_was_cut_off_is_not_asked_again_and_not_flagged(cut_off, later):
+    later(minutes=31)
+    later(hours=3)
+
+    assert reminders(cut_off) == []
+    assert flags(cut_off) == []
+
+
+def test_while_the_tms_gives_no_answer_the_customer_is_told_it_will_be_confirmed(cut_off, fake_tms, run):
+    fake_tms.lose_next_write_responses = 10_000
+    run()
+
+    assert late_words(cut_off) == [english("not_confirmed_yet")]
+    assert row(cut_off)["state"] == "awaiting_confirmation"
+    assert row(cut_off)["promised_at"] is not None
+
+    fake_tms.lose_next_write_responses = 0
+    run()
+
+    assert row(cut_off)["state"] == "closed"
+    assert len(late_words(cut_off)) == 2 and "booked" in late_words(cut_off)[1]
+    assert written(fake_tms) == ["REATTEMPT_SCHEDULED"]
+
+
+def test_a_cut_off_write_with_no_answer_yet_is_tried_once_a_round_and_not_twice(cut_off, fake_tms, run):
+    fake_tms.lose_next_write_responses = 10_000
+    calls_before = len(fake_tms.calls)
+
+    run()
+
+    assert len(fake_tms.calls) - calls_before == MAX_ATTEMPTS  # the outbox's tries, and none from the timer's answer
+
+
+def test_a_yes_said_again_before_the_timer_is_answered_and_the_timer_adds_nothing(cut_off, fake_tms, run):
+    assert "booked" in say(cut_off, "yes")
+
+    run()
+
+    assert late_words(cut_off) == []
+    assert written(fake_tms) == ["REATTEMPT_SCHEDULED"]
+
+
+def test_a_yes_the_model_read_is_picked_up_the_same_way(chat, fake_tms, fake_model, monkeypatch, run):
+    say(chat, "tomorrow evening")
+    fake_model.says(answer("yes"))
+    stop_the_app_during(monkeypatch, "send", lambda: say(chat, "sure, go ahead with that"))
+    assert kinds(chat)[-1] == "model_call"  # the last thing on record for this chat is not the message itself
+
+    run()
+
+    assert row(chat)["state"] == "closed"
+    assert len(late_words(chat)) == 1
+    assert written(fake_tms) == ["REATTEMPT_SCHEDULED"]
+
+
+def test_an_address_written_before_the_stop_is_followed_by_its_delivery(chat, fake_tms, monkeypatch, run):
+    say(chat, AN_ADDRESS)
+    say(chat, "tomorrow evening")
+    # The address goes through. The app stops before the delivery is even saved.
+    stop_the_app_during(monkeypatch, "submit", lambda: say(chat, "yes"), on_call=2)
+    assert written(fake_tms) == ["ADDRESS_UPDATED"]
+
+    run()
+
+    assert written(fake_tms) == ["ADDRESS_UPDATED", "REATTEMPT_SCHEDULED"]
+    assert row(chat)["state"] == "closed"
+    assert len(late_words(chat)) == 1 and "booked" in late_words(chat)[0]
+
+
+def test_a_yes_stopped_before_its_write_was_saved_is_not_made_up_by_the_timer(chat, fake_tms, monkeypatch, later):
+    say(chat, "tomorrow evening")
+    stop_the_app_during(monkeypatch, "submit", lambda: say(chat, "yes"))
+
+    later(minutes=1)
+
+    # Nothing saved says the message was a yes. The read-back still stands, and the reminder repeats it.
+    assert late_words(chat) == []
+    assert written(fake_tms) == []
+    assert row(chat)["state"] == "awaiting_confirmation"
+    later(minutes=31)
+    assert len(reminders(chat)) == 1
+
+
+def test_a_message_cut_off_before_any_read_back_is_left_alone(chat, fake_tms, monkeypatch, run, production_logs):
+    stop_the_app_during(monkeypatch, "next_step", lambda: say(chat, "tomorrow evening"), module=conversation.policy)
+
+    run()
+
+    assert late_words(chat) == []
+    assert (row(chat)["state"], written(fake_tms)) == ("open", [])
+    assert "could not be followed up" not in production_logs.getvalue()
+
+
+def test_a_read_back_nobody_has_answered_is_not_answered_for_the_customer(chat, fake_tms, run):
+    second = second_chat(fake_tms, chat)
+    say(second, "tomorrow evening")
+    assert row(second)["state"] == "awaiting_confirmation"
+
+    run()
+
+    # The outbox holds exactly this booking, but in this chat the customer has not said yes to it.
+    assert late_words(second) == []
+    assert row(second)["state"] == "awaiting_confirmation"
+
+
+def test_a_message_cut_off_in_a_chat_asking_for_something_else_is_not_taken_for_a_yes(chat, fake_tms, monkeypatch, run):
+    second = second_chat(fake_tms, chat)
+    say(second, "tomorrow morning")
+    assert row(second)["state"] == "awaiting_confirmation"
+    stop_the_app_during(monkeypatch, "submit", lambda: say(second, "yes"))
+
+    run()
+
+    # The write in the outbox is the evening. Nothing saved says this chat's morning was agreed to.
+    assert late_words(second) == []
+    assert flags(second) == []
+    assert written(fake_tms) == ["REATTEMPT_SCHEDULED"]
+
+
+def test_a_message_the_desk_has_not_answered_yet_is_not_taken_for_a_lost_yes(chat, fake_tms, run):
+    second = second_chat(fake_tms, chat)
+    say(second, "tomorrow evening")
+    assert conversation.take_over(second, TENANT, "desk@dellivery.example") == "done"
+    assert handle_message(second, "hello, anyone there?") == []  # a person has the chat, so the assistant is silent
+
+    run()
+
+    assert late_words(second) == []
+    assert row(second)["state"] == "awaiting_confirmation"
+
+
+def test_a_customer_already_told_it_will_be_confirmed_is_not_told_twice(promised, fake_tms, monkeypatch, run):
+    fake_tms.lose_next_write_responses = 10_000
+    stop_the_app_during(monkeypatch, "send", lambda: say(promised, "yes"))
+
+    run()
+
+    assert late_words(promised) == []
+    assert row(promised)["promised_at"] is not None
+
+
+def test_a_yes_that_is_still_being_handled_is_not_taken_for_a_lost_one(cut_off, production_logs):
+    outbox.send_pending(tms.client_for)  # the write is through
+    lock = conversation._lock_for(cut_off)
+    lock.acquire()  # as a yes does for as long as it is being handled
+    timer = threading.Thread(target=conversation.follow_up)
+    timer.start()
+    time.sleep(0.3)  # the timer has found the chat and is waiting for its turn
+    with db.transaction() as connection:  # the yes is answered, and the chat is closed
+        connection.execute("UPDATE conversations SET state = 'closed' WHERE id = ?", (cut_off,))
+    lock.release()
+    timer.join()
+
+    assert late_words(cut_off) == []
+    assert "could not be followed up" not in production_logs.getvalue()

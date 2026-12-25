@@ -587,6 +587,17 @@ WAITING_FOR_THE_CUSTOMER = (
     " AND flagged IS NULL AND promised_at IS NULL AND taken_over_by IS NULL"
 )
 # Which chats are due what, as SQL. The times are compared as text: every one is UTC in the same format.
+#
+# The assistant answers every message in a chat it holds. So if the last thing
+# on record for a chat is the customer's message, or the model call made to
+# read it, the app was stopped while handling that message. A read-back was
+# waiting for a yes, so the message may have been that yes: _answer_a_lost_yes
+# checks whether it was.
+DUE_AN_ANSWER_TO_A_LOST_YES = (
+    "state = 'awaiting_confirmation' AND promised_at IS NULL AND taken_over_by IS NULL"
+    " AND (SELECT kind FROM events WHERE conversation_id = conversations.id ORDER BY id DESC LIMIT 1)"
+    " IN ('message_in', 'model_call')"
+)
 DUE_A_LATE_CONFIRMATION = "state = 'awaiting_confirmation' AND promised_at IS NOT NULL"
 DUE_THE_REMINDER = f"{WAITING_FOR_THE_CUSTOMER} AND reminded_at IS NULL AND updated_at <= :remind_before"
 DUE_A_FLAG = f"{WAITING_FOR_THE_CUSTOMER} AND reminded_at <= :flag_before AND updated_at <= :flag_before"
@@ -595,9 +606,10 @@ DUE_A_FLAG = f"{WAITING_FOR_THE_CUSTOMER} AND reminded_at <= :flag_before AND up
 def follow_up(now: datetime | None = None) -> None:
     """One round of looking after the chats that are due something.
 
-        a late confirmation   the customer said yes and was told "we will confirm"
-        the reminder          no reply for REMINDER_AFTER_MINUTES. One per chat, ever
-        a flag for the desk   still no reply FLAG_AFTER_REMINDER_MINUTES after the reminder
+        an answer to a lost yes   the customer said yes, and the app was stopped before it answered
+        a late confirmation       the customer said yes and was told "we will confirm"
+        the reminder              no reply for REMINDER_AFTER_MINUTES. One per chat, ever
+        a flag for the desk       still no reply FLAG_AFTER_REMINDER_MINUTES after the reminder
 
     `now` is what the chats' timestamps are compared with. Only tests pass it.
     """
@@ -606,7 +618,12 @@ def follow_up(now: datetime | None = None) -> None:
         "remind_before": (now - timedelta(minutes=config.REMINDER_AFTER_MINUTES)).isoformat(),
         "flag_before": (now - timedelta(minutes=config.FLAG_AFTER_REMINDER_MINUTES)).isoformat(),
     }
-    jobs = ((DUE_A_LATE_CONFIRMATION, _confirm_late), (DUE_THE_REMINDER, _remind), (DUE_A_FLAG, _flag_no_reply))
+    jobs = (
+        (DUE_AN_ANSWER_TO_A_LOST_YES, _answer_a_lost_yes),  # first, so that customer is never reminded to say yes again
+        (DUE_A_LATE_CONFIRMATION, _confirm_late),
+        (DUE_THE_REMINDER, _remind),
+        (DUE_A_FLAG, _flag_no_reply),
+    )
     for due, job in jobs:
         for conversation_id in _chats(due, times):
             try:
@@ -673,6 +690,34 @@ def _confirm_late(conversation: Conversation) -> None:
     if _promise(conversation) == promised:
         return  # a second write went out and has no answer yet: still nothing new to say
     conversation.promised_at = None
+    _save_what_the_timer_did(conversation, answers, flagged_before)
+
+
+def _answer_a_lost_yes(conversation: Conversation) -> None:
+    """The app was stopped while handling a message in this chat. If it was a yes, carry on from it.
+
+    A write is saved in the outbox only after a customer's yes to exactly that
+    read-back. So if the first write of this chat's read-back is there, the
+    message that was cut off was that yes. (Or another chat about the same
+    delivery got the same yes earlier. Then the booking is made all the same,
+    and saying so is true.) The customer is not asked again.
+    """
+    action, payload = _writes_for(conversation)[0]
+    status = outbox.status_of(conversation.tenant, conversation.ndr_id, action, payload)
+    if status is None:
+        return  # no write for this read-back was saved, so nothing says the message was a yes
+    flagged_before = conversation.flagged
+    if status == "pending":
+        # The outbox is still sending it, and has just tried in this round. Say what the yes would have been told.
+        conversation.promised_at = db.now()
+        answers = [_say(conversation, "not_confirmed_yet")]
+    else:
+        answers = _confirm(conversation, Understanding("yes"), clock.ist_now())
+    _save_what_the_timer_did(conversation, answers, flagged_before)
+
+
+def _save_what_the_timer_did(conversation: Conversation, answers: list[str], flagged_before: str | None) -> None:
+    """Save a chat the timer has moved on. What it tells the customer goes into the history, marked as late."""
     with db.transaction() as connection:
         _save(connection, conversation)
         if conversation.flagged != flagged_before:

@@ -46,6 +46,8 @@ A customer who does not reply gets one reminder. A timer inside the app runs eve
 
 The same timer keeps the "we will confirm" promise. Once the TMS has answered, it closes the chat and saves the confirmation. If the TMS said no, or never answered in two days, it says so and flags the chat for the desk. A reminder or a late confirmation is never returned by the eval endpoints. It is saved in the chat's history.
 
+The timer also covers a stop in the middle. If the app is stopped after a customer's yes was saved and before it was answered, the saved write is sent when the app starts again, and the timer tells the customer the result. The customer is not asked to say yes a second time.
+
 The operations console is the front page. It needs a sign-in. There is one desk account, set with `CONSOLE_EMAIL` and `CONSOLE_PASSWORD`, and with no password set nobody can sign in. Signing in puts a random token in a cookie that scripts cannot read and other sites cannot send. The database keeps only a hash of the token. A session ends after 12 hours, and signing out ends it at once. On a demo site (`DEMO_SIGN_IN=1`) the sign-in page also has a button that signs in as the desk account with nothing typed.
 
 The console shows the failed deliveries of one TMS account: the one whose key is in `TMS_API_KEY`. A chat started with any other key is not shown and cannot be touched from it. The list has the most recently active chat first, a status filter (open, flagged, taken over, resolved, opted out) and a reason filter, and it refreshes itself every ten seconds. Above the list are four numbers, read from the event history:
